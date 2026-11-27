@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>مدیریت فروشگاه | ماهواره گنبد</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f5f9;color:#18243a;font-family:Tahoma,Arial,sans-serif;line-height:1.8}.wrap{max-width:900px;margin:25px auto;padding:16px}.panel{background:#fff;border:1px solid #e3e8f0;border-radius:16px;padding:20px;margin:14px 0;box-shadow:0 5px 20px #18243a0a}h1,h2{color:#132746;margin-top:0}input,textarea,select{width:100%;padding:12px;border:1px solid #d7deea;border-radius:10px;font:inherit;margin:5px 0 12px}label{font-weight:bold;font-size:13px}.btn{border:0;border-radius:10px;background:#17365f;color:#fff;padding:11px 17px;font:inherit;cursor:pointer}.danger{background:#b83232}.green{background:#15945b}.muted{color:#66748a;font-size:13px}.row{display:grid;grid-template-columns:1fr 1fr;gap:12px}.item{border:1px solid #e4e9f1;border-radius:12px;padding:12px;margin:10px 0;display:flex;gap:12px;align-items:center}.item img{width:76px;height:76px;object-fit:cover;border-radius:8px}.item .info{flex:1}.hidden{display:none!important}.actions{display:flex;gap:8px;flex-wrap:wrap}@media(max-width:600px){.row{grid-template-columns:1fr}.item{align-items:flex-start}.item img{width:60px;height:60px}}
+</style></head><body><main class="wrap">
+<h1>پنل مدیریت ماهواره گنبد</h1><p class="muted">ورود مدیر، ثبت قیمت دستی و مدیریت محصولات فروشگاه</p>
+<section class="panel" id="loginPanel"><h2>ورود مدیر</h2><label>ایمیل حساب مدیر Supabase</label><input id="email" type="email" autocomplete="username" placeholder="ایمیل مدیر"><label>رمز عبور</label><input id="password" type="password" autocomplete="current-password" placeholder="رمز عبور"><button class="btn" id="loginBtn">ورود به پنل</button><p class="muted" id="loginMsg"></p></section>
+<section class="hidden" id="adminArea">
+<div class="panel"><div class="actions" style="justify-content:space-between;align-items:center"><h2>افزودن / ویرایش محصول</h2><button class="btn danger" id="logoutBtn">خروج</button></div>
+<form id="productForm"><input type="hidden" id="productId">
+<label>نام محصول</label><input id="name" required maxlength="120" placeholder="مثلاً فایندر پرمیوم ۱۰۹۰۰">
+<div class="row"><div><label>دسته‌بندی</label><select id="category" required><option value="فایندر">فایندر</option><option value="رسیور">رسیور</option><option value="LNB">LNB</option><option value="دیش">دیش</option><option value="کابل">کابل</option><option value="لوازم">لوازم جانبی</option></select></div><div><label>قیمت به تومان (فقط عدد)</label><input id="price" inputmode="numeric" placeholder="مثلاً 2500000"></div></div>
+<label>توضیحات</label><textarea id="description" rows="3" placeholder="توضیحات کوتاه محصول"></textarea>
+<label>عکس محصول (JPG / PNG / WEBP، حداکثر ۵ مگابایت)</label><input id="photo" type="file" accept="image/jpeg,image/png,image/webp">
+<label><input id="active" type="checkbox" checked style="width:auto;margin-left:6px"> نمایش محصول در سایت</label>
+<div class="actions"><button class="btn green" type="submit" id="saveBtn">ذخیره محصول</button><button class="btn" type="button" id="resetBtn">پاک کردن فرم</button></div><p class="muted" id="formMsg"></p></form></div>
+<div class="panel"><h2>محصولات ثبت‌شده</h2><div id="productList">در حال بارگذاری...</div></div>
+</section></main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+const SUPABASE_URL='https://hvnzjyyeqiinxvjezogl.supabase.co';
+const SUPABASE_KEY='sb_publishable_bUdxbISkq7WkJZwftAxMRA_aAe1PkPx';
+const ADMIN_UID='b86b003b-9a93-4f8d-8dac-d65e2f808776';
+const db=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+const $=id=>document.getElementById(id);
+function msg(id,s){$(id).textContent=s}
+function safe(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+async function checkSession(){
+ const {data:{session}}=await db.auth.getSession();
+ if(session&&session.user.id===ADMIN_UID){$('loginPanel').classList.add('hidden');$('adminArea').classList.remove('hidden');loadList();}
+ else if(session){await db.auth.signOut();msg('loginMsg','این حساب اجازه مدیریت فروشگاه را ندارد.');}
+}
+$('loginBtn').onclick=async()=>{
+ msg('loginMsg','در حال ورود...');
+ const {data,error}=await db.auth.signInWithPassword({email:$('email').value.trim(),password:$('password').value});
+ if(error){msg('loginMsg','ورود ناموفق: '+error.message);return;}
+ if(data.user.id!==ADMIN_UID){await db.auth.signOut();msg('loginMsg','این حساب مدیر فروشگاه نیست.');return;}
+ $('loginPanel').classList.add('hidden');$('adminArea').classList.remove('hidden');loadList();
+};
+$('logoutBtn').onclick=async()=>{await db.auth.signOut();location.reload()};
+$('resetBtn').onclick=()=>{$('productForm').reset();$('productId').value='';$('active').checked=true;msg('formMsg','فرم پاک شد.')};
+async function uploadPhoto(file){
+ if(!file)return null;
+ if(file.size>5*1024*1024)throw new Error('حجم عکس بیشتر از ۵ مگابایت است.');
+ if(!['image/jpeg','image/png','image/webp'].includes(file.type))throw new Error('فرمت عکس باید JPG، PNG یا WEBP باشد.');
+ const ext=file.type==='image/png'?'png':file.type==='image/webp'?'webp':'jpg';
+ const path=crypto.randomUUID()+'.'+ext;
+ const {error}=await db.storage.from('products').upload(path,file,{contentType:file.type,upsert:false});
+ if(error)throw error;
+ const {data}=db.storage.from('products').getPublicUrl(path);
+ return data.publicUrl;
+}
+$('productForm').onsubmit=async e=>{
+ e.preventDefault();msg('formMsg','در حال ذخیره...');
+ try{
+ const id=$('productId').value||null,file=$('photo').files[0];
+ let image_url=null;
+ if(file)image_url=await uploadPhoto(file);
+ const row={name:$('name').value.trim(),category:$('category').value,description:$('description').value.trim(),price:$('price').value.trim()?Number($('price').value.replace(/[^\d]/g,'')):null,is_active:$('active').checked};
+ if(image_url)row.image_url=image_url;
+ let result;
+ if(id)result=await db.from('products').update(row).eq('id',id);
+ else {if(!image_url)row.image_url=null;result=await db.from('products').insert(row);}
+ if(result.error)throw result.error;
+ msg('formMsg','محصول با موفقیت ذخیره شد.');$('productForm').reset();$('productId').value='';$('active').checked=true;await loadList();
+ }catch(err){msg('formMsg','خطا: '+err.message)}
+};
+async function loadList(){
+ const box=$('productList');box.textContent='در حال بارگذاری...';
+ const {data,error}=await db.from('products').select('*').order('created_at',{ascending:false});
+ if(error){box.textContent='خطا در دریافت محصولات: '+error.message;return;}
+ if(!data.length){box.textContent='هنوز محصولی ثبت نشده است.';return;}
+ box.innerHTML=data.map(p=>`<div class="item"><img src="${safe(p.image_url||'')}" alt=""><div class="info"><b>${safe(p.name)}</b><div class="muted">${safe(p.category)} · ${p.price?Number(p.price).toLocaleString('fa-IR')+' تومان':'بدون قیمت'} · ${p.is_active?'نمایش در سایت':'مخفی'}</div></div><div class="actions"><button class="btn" data-edit="${safe(p.id)}">ویرایش</button><button class="btn danger" data-del="${safe(p.id)}">حذف</button></div></div>`).join('');
+ box.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>editProduct(data.find(p=>String(p.id)===b.dataset.edit)));
+ box.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>deleteProduct(b.dataset.del));
+}
+function editProduct(p){$('productId').value=p.id;$('name').value=p.name;$('category').value=p.category;$('description').value=p.description||'';$('price').value=p.price??'';$('active').checked=!!p.is_active;$('photo').value='';msg('formMsg','برای تغییر عکس، عکس جدید انتخاب کنید؛ در غیر این صورت عکس فعلی باقی می‌ماند.');window.scrollTo({top:0,behavior:'smooth'});}
+async function deleteProduct(id){if(!confirm('این محصول حذف شود؟'))return;const {error}=await db.from('products').delete().eq('id',id);if(error){alert('خطا: '+error.message);return;}loadList();}
+checkSession();
+</script></body></html>
